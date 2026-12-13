@@ -112,10 +112,41 @@ a{color:inherit}
 .blades{flex-direction:column;height:auto}.blade{flex:0 0 58px}.blade.on{flex:0 0 440px}
 .side{writing-mode:horizontal-tb;transform:none;bottom:15px}.num{top:14px;left:14px;right:auto}
 .fan{height:330px}.card{width:150px;height:165px;margin-left:-75px;bottom:60px;--a:calc(var(--n)*7deg)}.card.on{transform:rotate(0deg) translateY(214px) scale(1.8)}}
-@media(prefers-reduced-motion:reduce){.blade,.card,.shot img{transition:none}.blade.on .body{animation:none}}
+@media(prefers-reduced-motion:reduce){.blade,.card,.shot img,.loader{transition:none}.blade.on .body,.loader-gear{animation:none}}
+.loader{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:var(--bg) linear-gradient(var(--grid) 1px,transparent 1px) 0 0/32px 32px;transition:opacity .65s cubic-bezier(.2,.8,.2,1),visibility .65s,transform .65s cubic-bezier(.2,.8,.2,1)}
+.loader::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/32px 32px}
+.loader.done{opacity:0;visibility:hidden;transform:scale(1.02);pointer-events:none}
+.loader-box{position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;padding:24px;text-align:center}
+.loader-ring{position:relative;width:128px;height:128px;display:grid;place-items:center}
+.loader-ring svg{position:absolute;inset:0;width:100%;height:100%}
+.loader-gear{transform-origin:center;animation:lspin 8s linear infinite}
+.loader-arc{transform:rotate(-90deg);transform-origin:center;transition:stroke-dashoffset .12s linear}
+.loader-mono{font:800 2rem var(--head);letter-spacing:.08em;color:var(--ink)}
+.loader-title{font:800 1.35rem var(--head);letter-spacing:.14em;text-transform:uppercase;color:var(--ink)}
+.loader-title span{color:var(--hot)}
+.loader-bar{width:220px;height:3px;background:#7fc4e826;overflow:hidden;border-radius:2px}
+.loader-fill{height:100%;width:0%;background:linear-gradient(90deg,var(--line),var(--hot));transition:width .12s linear}
+.loader-meta{display:flex;justify-content:space-between;width:220px;font:600 12px var(--head);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.loader-pct{color:var(--hot)}
+@keyframes lspin{to{transform:rotate(360deg)}}
 </style>
 <style>img{max-width:100%}[hidden]{display:none!important}</style>
 </head><body>
+<div class="loader" id="loader" role="status" aria-live="polite" aria-label="Loading portfolio">
+ <div class="loader-box">
+  <div class="loader-ring">
+   <svg viewBox="-64 -64 128 128" aria-hidden="true">
+    <g class="loader-gear" id="lgear"></g>
+    <circle r="44" fill="none" stroke="#7fc4e826" stroke-width="3"/>
+    <circle class="loader-arc" id="larc" r="44" fill="none" stroke="#ff8a1f" stroke-width="3" stroke-linecap="round" stroke-dasharray="276.46" stroke-dashoffset="276.46"/>
+   </svg>
+   <span class="loader-mono">SB</span>
+  </div>
+  <div class="loader-title">Sandeep L Badagi <span>· CAD</span></div>
+  <div class="loader-bar"><div class="loader-fill" id="lfill"></div></div>
+  <div class="loader-meta"><span id="lmsg">Initializing blueprint</span><span class="loader-pct" id="lpct">0%</span></div>
+ </div>
+</div>
 <nav><a href="#home">Home</a><a href="#about">About</a><a href="#education">Education</a><a href="#projects">Projects</a><a href="#awards">Certificates</a><a href="#contact">Contact</a></nav>
 <svg id="bggear" viewBox="-100 -100 200 200" aria-hidden="true"></svg>
 
@@ -238,5 +269,61 @@ fan.onclick=e=>{if(!e.target.closest('.card'))return;const i=zone(e);pull(i);if(
 })();
 </script>
 
-<script>(()=>{const m=new Image();m.alt='Sandeep L Badagi';m.onload=()=>{document.getElementById('front').replaceChildren(m)};m.src='photo.jpg'})()</script>
+<script>
+(()=>{
+ const loader=document.getElementById('loader');
+ if(!loader)return;
+ document.body.style.overflow='hidden';
+ const lgear=document.getElementById('lgear'),larc=document.getElementById('larc'),lfill=document.getElementById('lfill'),lpct=document.getElementById('lpct'),lmsg=document.getElementById('lmsg');
+ const C=276.46;
+ if(lgear){
+  let d='';for(let i=0;i<96;i++){const a=i/96*Math.PI*2,R=i%4<2?60:55;d+=(i?'L':'M')+(Math.cos(a)*R).toFixed(1)+' '+(Math.sin(a)*R).toFixed(1)}
+  lgear.innerHTML=`<path d="${d}Z" fill="none" stroke="#7fc4e8" stroke-width="1.2" opacity=".75"/>`;
+ }
+ const heroImg=new Image();
+ heroImg.alt='Sandeep L Badagi';
+ const heroPromise=new Promise(res=>{
+  heroImg.onload=()=>{document.getElementById('front')?.replaceChildren(heroImg);(heroImg.decode?heroImg.decode():Promise.resolve()).catch(()=>{}).finally(res)};
+  heroImg.onerror=res;
+  heroImg.src='photo.jpg';
+ });
+ const domImgs=[...document.images].filter(im=>im!==heroImg);
+ const tasks=[
+  {label:'Loading typography',p:(document.fonts?.ready||Promise.resolve()).catch(()=>{})},
+  {label:'Loading portrait',p:heroPromise},
+  ...domImgs.map(im=>({label:'Decoding CAD drawings',p:(im.complete?Promise.resolve():new Promise(r=>{im.addEventListener('load',r,{once:true});im.addEventListener('error',r,{once:true})})).then(()=>im.decode?im.decode().catch(()=>{}):undefined)})),
+  {label:'Preparing 3D stage',p:document.readyState==='complete'?Promise.resolve():new Promise(r=>addEventListener('load',r,{once:true}))}
+ ];
+ let doneCount=0,target=0.08,shown=0,finished=false;
+ const start=performance.now(),minTime=550;
+ const setMsg=t=>{if(lmsg&&lmsg.textContent!==t)lmsg.textContent=t};
+ tasks.forEach(t=>Promise.resolve(t.p).finally(()=>{
+  doneCount++;
+  target=Math.max(target,doneCount/tasks.length);
+  if(doneCount<tasks.length)setMsg(t.label);
+ }));
+ const timeout=setTimeout(()=>{target=1},4200);
+ function finish(){
+  if(finished)return;finished=true;clearTimeout(timeout);
+  setMsg('Blueprint ready');
+  loader.classList.add('done');
+  document.body.style.overflow='';
+  const clean=()=>loader.remove();
+  loader.addEventListener('transitionend',clean,{once:true});
+  setTimeout(clean,750);
+ }
+ function frame(now){
+  const ease=doneCount>=tasks.length?0.18:0.1;
+  shown+=(target-shown)*ease;
+  if(target>=1&&shown>0.992)shown=1;
+  const pct=Math.min(100,Math.round(shown*100));
+  if(lfill)lfill.style.width=pct+'%';
+  if(lpct)lpct.textContent=pct+'%';
+  if(larc)larc.style.strokeDashoffset=(C*(1-shown)).toFixed(2);
+  if(shown>=1&&now-start>=minTime){finish();return}
+  requestAnimationFrame(frame);
+ }
+ requestAnimationFrame(frame);
+})();
+</script>
 </body></html>
